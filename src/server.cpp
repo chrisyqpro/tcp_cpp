@@ -8,33 +8,61 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-void str_echo(int conn_fd);
+#include "common.h"
+
+void str_echo(int conn_fd)
+{
+    ssize_t n;
+    char buf[MAXLINE];
+
+    while (true) {
+        n = read(conn_fd, buf, sizeof(buf));
+        if (n == 0) {
+            return;
+        } else if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            perror("str_echo read error");
+            return;
+        } else {
+            if (write_n(conn_fd, buf, n) != n) {
+                fputs("str_echo incomplete write\n", stderr);
+                return;
+            }
+        }
+    }
+}
 
 int main(int argc, char** argv)
 {
+    if (argc != 3) {
+        fputs("usage: tcp_server <IPaddress> <Port>\n", stderr);
+        return 1;
+    }
+
     int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (listen_fd == -1) {
         perror("Fail to create socket");
-        return 1;
+        return 2;
     }
 
     sockaddr_in serv_addr;
     memset(&serv_addr, 0, sizeof(serv_addr));
-
     serv_addr.sin_family = AF_INET;
-    serv_addr.sin_port = htons(8023);
-    serv_addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+    serv_addr.sin_port = htons(atoi(argv[2]));
+    inet_pton(AF_INET, argv[1], &serv_addr.sin_addr);
 
     if (bind(listen_fd, (sockaddr*)&serv_addr, sizeof(serv_addr)) == -1) {
         perror("Fail to bind to IP/port");
         close(listen_fd);
-        return 2;
+        return 3;
     }
 
     if (listen(listen_fd, SOMAXCONN) == -1) {
         perror("Fail to setup listening");
         close(listen_fd);
-        return 3;
+        return 4;
     }
 
     sockaddr_in cli_addr;
@@ -58,37 +86,4 @@ int main(int argc, char** argv)
     }
 
     return 0;
-}
-
-void str_echo(int conn_fd)
-{
-    ssize_t n;
-    char buf[4096];
-
-    while (true) {
-        n = read(conn_fd, buf, sizeof(buf));
-        if (n == 0) {
-            return;
-        } else if (n < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            perror("stc_echo read error");
-            return;
-        } else {
-            ssize_t written_total = 0;
-            while (written_total < n) {
-                ssize_t written =
-                    write(conn_fd, buf + written_total, n - written_total);
-                if (written < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    perror("stc_echo write error");
-                    return;
-                }
-                written_total += written;
-            }
-        }
-    }
 }
