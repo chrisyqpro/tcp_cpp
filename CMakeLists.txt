@@ -35,3 +35,7 @@ target_sources(tcp_cli
   PRIVATE
     src/client.cpp
 )
+target_link_libraries(tcp_cli
+  PRIVATE
+    common
+)

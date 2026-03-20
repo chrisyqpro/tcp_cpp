@@ -23,11 +23,11 @@ void str_echo(int conn_fd)
             if (errno == EINTR) {
                 continue;
             }
-            perror("str_echo read error");
+            std::perror("str_echo read error");
             return;
         } else {
             if (write_n(conn_fd, buf, n) != n) {
-                fputs("str_echo incomplete write\n", stderr);
+                std::perror("str_echo write error");
                 return;
             }
         }
@@ -37,42 +37,42 @@ void str_echo(int conn_fd)
 int main(int argc, char** argv)
 {
     if (argc != 3) {
-        fputs("usage: tcp_server <IPaddress> <Port>\n", stderr);
+        std::fputs("usage: tcp_server <IPaddress> <Port>\n", stderr);
         return 1;
     }
 
     int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (listen_fd == -1) {
-        perror("Fail to create socket");
+        std::perror("Fail to create socket");
         return 2;
     }
 
     sockaddr_in serv_addr;
-    memset(&serv_addr, 0, sizeof(serv_addr));
+    std::memset(&serv_addr, 0, sizeof(serv_addr));
     serv_addr.sin_family = AF_INET;
-    serv_addr.sin_port = htons(atoi(argv[2]));
+    serv_addr.sin_port = htons(std::atoi(argv[2]));
     inet_pton(AF_INET, argv[1], &serv_addr.sin_addr);
 
     if (bind(listen_fd, (sockaddr*)&serv_addr, sizeof(serv_addr)) == -1) {
-        perror("Fail to bind to IP/port");
+        std::perror("Fail to bind to IP/port");
         close(listen_fd);
         return 3;
     }
 
     if (listen(listen_fd, SOMAXCONN) == -1) {
-        perror("Fail to setup listening");
+        std::perror("Fail to setup listening");
         close(listen_fd);
         return 4;
     }
 
     sockaddr_in cli_addr;
     socklen_t cli_size = sizeof(cli_addr);
-    memset(&cli_addr, 0, cli_size);
+    std::memset(&cli_addr, 0, cli_size);
     int conn_fd = 0;
     while (true) {
         conn_fd = accept(listen_fd, (sockaddr*)&cli_addr, &cli_size);
         if (conn_fd == -1) {
-            perror("Fail to accept client connection");
+            std::perror("Fail to accept client connection");
             continue;
         }
 
@@ -80,7 +80,7 @@ int main(int argc, char** argv)
         if (child_pid == 0) {
             close(listen_fd);
             str_echo(conn_fd);
-            exit(0);
+            std::exit(0);
         }
         close(conn_fd);
     }
