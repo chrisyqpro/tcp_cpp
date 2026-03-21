@@ -39,15 +39,13 @@ void* doit(void* arg)
     int conn_fd = *static_cast<int*>(arg);
     delete static_cast<int*>(arg);
 
-    int rc = pthread_detach(pthread_self());
-    if (rc != 0) {
-        errno = rc;
-        std::perror("pthread_detach");
-        close(conn_fd);
-        return nullptr;
-    }
+    std::printf("[thread %lu] client connected\n",
+                static_cast<unsigned long>(pthread_self()));
 
     str_echo(conn_fd);
+
+    std::printf("[thread %lu] client disconnected\n",
+                static_cast<unsigned long>(pthread_self()));
     close(conn_fd);
     return nullptr;
 }
@@ -88,6 +86,8 @@ int main(int argc, char** argv)
         return 5;
     }
 
+    std::printf("server listening on %s:%s\n", argv[1], argv[2]);
+
     while (true) {
         sockaddr_in cli_addr;
         socklen_t cli_size = sizeof(cli_addr);
@@ -111,6 +111,13 @@ int main(int argc, char** argv)
             std::perror("pthread_create");
             close(conn_fd);
             delete arg;
+            continue;
+        }
+        rc = pthread_detach(tid);
+        if (rc != 0) {
+            errno = rc;
+            std::perror("pthread_detach");
+            close(conn_fd);
             continue;
         }
     }
