@@ -1,14 +1,26 @@
 #include <cstdio>
 #include <cstdlib>
-#include <cerrno>
 #include <cstring>
+#include <cerrno>
 #include <unistd.h>
+// #include <csignal>
 
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
 #include "common.h"
+
+void sig_chld(int)
+{
+    int saved_errno = errno;
+
+    while (waitpid(-1, nullptr, WNOHANG) > 0) {
+    }
+
+    errno = saved_errno;
+}
 
 void str_echo(int conn_fd)
 {
@@ -51,36 +63,61 @@ int main(int argc, char** argv)
     std::memset(&serv_addr, 0, sizeof(serv_addr));
     serv_addr.sin_family = AF_INET;
     serv_addr.sin_port = htons(std::atoi(argv[2]));
-    inet_pton(AF_INET, argv[1], &serv_addr.sin_addr);
+    if (inet_pton(AF_INET, argv[1], &serv_addr.sin_addr) != 1) {
+        std::fputs("Invalid IP address\n", stderr);
+        close(listen_fd);
+        return 3;
+    }
 
     if (bind(listen_fd, (sockaddr*)&serv_addr, sizeof(serv_addr)) == -1) {
         std::perror("Fail to bind to IP/port");
         close(listen_fd);
-        return 3;
+        return 4;
     }
 
     if (listen(listen_fd, SOMAXCONN) == -1) {
         std::perror("Fail to setup listening");
         close(listen_fd);
-        return 4;
+        return 5;
     }
 
-    sockaddr_in cli_addr;
-    socklen_t cli_size = sizeof(cli_addr);
-    std::memset(&cli_addr, 0, cli_size);
-    int conn_fd = 0;
+    struct sigaction sa;
+    std::memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = sig_chld;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+
+    if (sigaction(SIGCHLD, &sa, nullptr) == -1) {
+        std::perror("sigaction(SIGCHLD)");
+        close(listen_fd);
+        return 6;
+    }
+
     while (true) {
-        conn_fd = accept(listen_fd, (sockaddr*)&cli_addr, &cli_size);
+        sockaddr_in cli_addr;
+        socklen_t cli_size = sizeof(cli_addr);
+        std::memset(&cli_addr, 0, cli_size);
+
+        int conn_fd = accept(listen_fd, (sockaddr*)&cli_addr, &cli_size);
         if (conn_fd == -1) {
+            if (errno == EINTR) {
+                continue;
+            }
             std::perror("Fail to accept client connection");
             continue;
         }
 
         pid_t child_pid = fork();
+        if (child_pid == -1) {
+            std::perror("fork");
+            close(conn_fd);
+            continue;
+        }
         if (child_pid == 0) {
             close(listen_fd);
             str_echo(conn_fd);
-            std::exit(0);
+            close(conn_fd);
+            _exit(0);
         }
         close(conn_fd);
     }
