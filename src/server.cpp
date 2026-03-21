@@ -1,5 +1,4 @@
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <cerrno>
 
@@ -52,8 +51,13 @@ void* doit(void* arg)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3) {
-        std::fputs("usage: tcp_server <IPaddress> <Port>\n", stderr);
+    Options opts;
+    ParseResult pr = parse_args(argc, argv, opts, ProgramMode::Server);
+
+    if (pr == ParseResult::Help) {
+        return 0;
+    }
+    if (pr == ParseResult::Error) {
         return 1;
     }
 
@@ -66,8 +70,8 @@ int main(int argc, char** argv)
     sockaddr_in serv_addr;
     std::memset(&serv_addr, 0, sizeof(serv_addr));
     serv_addr.sin_family = AF_INET;
-    serv_addr.sin_port = htons(std::atoi(argv[2]));
-    if (inet_pton(AF_INET, argv[1], &serv_addr.sin_addr) != 1) {
+    serv_addr.sin_port = htons(opts.port);
+    if (inet_pton(AF_INET, opts.ip, &serv_addr.sin_addr) != 1) {
         std::fputs("Invalid IP address\n", stderr);
         close(listen_fd);
         return 3;
