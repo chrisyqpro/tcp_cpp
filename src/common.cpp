@@ -16,9 +16,9 @@ ssize_t write_n(int fd, const char* buf, std::size_t n)
             }
             return -1;
         }
-        total += (std::size_t)written;
+        total += static_cast<std::size_t>(written);
     }
-    return (ssize_t)total;
+    return static_cast<ssize_t>(total);
 }
 
 ssize_t read_line(int fd, char* buf, std::size_t n)

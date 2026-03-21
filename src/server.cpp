@@ -2,48 +2,54 @@
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
-#include <unistd.h>
-// #include <csignal>
 
+#include <unistd.h>
+#include <pthread.h>
 #include <sys/socket.h>
-#include <sys/wait.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
 #include "common.h"
 
-void sig_chld(int)
-{
-    int saved_errno = errno;
-
-    while (waitpid(-1, nullptr, WNOHANG) > 0) {
-    }
-
-    errno = saved_errno;
-}
-
 void str_echo(int conn_fd)
 {
-    ssize_t n;
     char buf[MAXLINE];
 
     while (true) {
-        n = read(conn_fd, buf, sizeof(buf));
+        ssize_t n = read(conn_fd, buf, sizeof(buf));
         if (n == 0) {
             return;
-        } else if (n < 0) {
+        }
+        if (n < 0) {
             if (errno == EINTR) {
                 continue;
             }
-            std::perror("str_echo read error");
+            std::perror("str_echo read");
             return;
-        } else {
-            if (write_n(conn_fd, buf, n) != n) {
-                std::perror("str_echo write error");
-                return;
-            }
+        }
+        if (write_n(conn_fd, buf, static_cast<std::size_t>(n)) != n) {
+            std::perror("str_echo write_n");
+            return;
         }
     }
+}
+
+void* doit(void* arg)
+{
+    int conn_fd = *static_cast<int*>(arg);
+    delete static_cast<int*>(arg);
+
+    int rc = pthread_detach(pthread_self());
+    if (rc != 0) {
+        errno = rc;
+        std::perror("pthread_detach");
+        close(conn_fd);
+        return nullptr;
+    }
+
+    str_echo(conn_fd);
+    close(conn_fd);
+    return nullptr;
 }
 
 int main(int argc, char** argv)
@@ -69,7 +75,8 @@ int main(int argc, char** argv)
         return 3;
     }
 
-    if (bind(listen_fd, (sockaddr*)&serv_addr, sizeof(serv_addr)) == -1) {
+    if (bind(listen_fd, reinterpret_cast<sockaddr*>(&serv_addr),
+             sizeof(serv_addr)) == -1) {
         std::perror("Fail to bind to IP/port");
         close(listen_fd);
         return 4;
@@ -81,46 +88,33 @@ int main(int argc, char** argv)
         return 5;
     }
 
-    struct sigaction sa;
-    std::memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = sig_chld;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_RESTART;
-
-    if (sigaction(SIGCHLD, &sa, nullptr) == -1) {
-        std::perror("sigaction(SIGCHLD)");
-        close(listen_fd);
-        return 6;
-    }
-
     while (true) {
         sockaddr_in cli_addr;
         socklen_t cli_size = sizeof(cli_addr);
         std::memset(&cli_addr, 0, cli_size);
 
-        int conn_fd = accept(listen_fd, (sockaddr*)&cli_addr, &cli_size);
+        int conn_fd = accept(listen_fd, reinterpret_cast<sockaddr*>(&cli_addr),
+                             &cli_size);
         if (conn_fd == -1) {
             if (errno == EINTR) {
                 continue;
             }
-            std::perror("Fail to accept client connection");
+            std::perror("accept");
             continue;
         }
 
-        pid_t child_pid = fork();
-        if (child_pid == -1) {
-            std::perror("fork");
+        int* arg = new int(conn_fd);
+        pthread_t tid;
+        int rc = pthread_create(&tid, nullptr, doit, arg);
+        if (rc != 0) {
+            errno = rc;
+            std::perror("pthread_create");
             close(conn_fd);
+            delete arg;
             continue;
         }
-        if (child_pid == 0) {
-            close(listen_fd);
-            str_echo(conn_fd);
-            close(conn_fd);
-            _exit(0);
-        }
-        close(conn_fd);
     }
 
+    close(listen_fd);
     return 0;
 }
