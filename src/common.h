@@ -1,4 +1,3 @@
-// #include <cstddef>
 #include <cstdint>
 #include <sys/types.h>
 
@@ -6,6 +5,8 @@
 #define COMMON_H
 
 constexpr std::size_t MAXLINE = 4096;
+
+constexpr long INTERVAL = 5L * 1000L * 1000L;
 
 enum class ProgramMode { Client, Server };
 

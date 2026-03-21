@@ -23,3 +23,12 @@ Simple TCP echo server and client implemented with C++
   ```sh
   ./build/debug/tcp_server <IPaddress> <Port>
   ```
+
+- Start client
+
+  By default it is manual mode. With `--auto`, the client periodically (5ms) sends message count to
+  server.
+
+  ```sh
+  ./build/debug/tcp_server <IPaddress> <Port> [--auto]
+  ```

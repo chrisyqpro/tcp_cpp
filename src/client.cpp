@@ -10,14 +10,41 @@
 
 #include "common.h"
 
-struct CopyToArgs {
+struct SenderArgs {
     std::FILE* fp;
     int sock_fd;
+    bool auto_mode;
 };
+
+static bool write_server_prefixed(const char* buf, std::size_t n,
+                                  bool& at_line_start)
+{
+    static constexpr const char* prefix = "server > ";
+    static constexpr std::size_t prefix_len = 9;
+
+    for (std::size_t i = 0; i < n; ++i) {
+        if (at_line_start) {
+            if (std::fwrite(prefix, 1, prefix_len, stdout) != prefix_len) {
+                return false;
+            }
+            at_line_start = false;
+        }
+
+        if (std::fwrite(&buf[i], 1, 1, stdout) != 1) {
+            return false;
+        }
+
+        if (buf[i] == '\n') {
+            at_line_start = true;
+        }
+    }
+
+    return true;
+}
 
 void* copyto(void* arg)
 {
-    CopyToArgs* args = static_cast<CopyToArgs*>(arg);
+    SenderArgs* args = static_cast<SenderArgs*>(arg);
 
     std::FILE* fp = args->fp;
     int sock_fd = args->sock_fd;
@@ -40,23 +67,71 @@ void* copyto(void* arg)
 
     if (std::ferror(fp)) {
         std::perror("copyto fgets");
+        shutdown(sock_fd, SHUT_WR);
         return nullptr;
     }
 
     if (shutdown(sock_fd, SHUT_WR) == -1) {
         std::perror("copyto shutdown(SHUT_WR)");
     }
-
     return nullptr;
 }
 
-void str_cli(std::FILE* fp, int sock_fd)
+void* autosend(void* arg)
+{
+    SenderArgs* args = static_cast<SenderArgs*>(arg);
+    int sock_fd = args->sock_fd;
+    delete args;
+
+    std::uint64_t count = 0;
+    char send_buf[MAXLINE];
+
+    timespec ts;
+    ts.tv_sec = 0;
+    ts.tv_nsec = INTERVAL;
+
+    while (true) {
+        ++count;
+
+        int len = std::snprintf(send_buf, sizeof(send_buf), "Message %llu\n",
+                                static_cast<unsigned long long>(count));
+        if (len < 0 || static_cast<std::size_t>(len) >= sizeof(send_buf)) {
+            std::fputs("autosend snprintf error\n", stderr);
+            shutdown(sock_fd, SHUT_RDWR);
+            return nullptr;
+        }
+
+        if (send_n(sock_fd, send_buf, static_cast<std::size_t>(len)) != len) {
+            if (errno == EPIPE || errno == ECONNRESET) {
+                std::fputs("server connection lost\n", stderr);
+            } else {
+                std::perror("autosend send_n");
+            }
+            shutdown(sock_fd, SHUT_RDWR);
+            return nullptr;
+        }
+
+        while (nanosleep(&ts, &ts) == -1) {
+            if (errno != EINTR) {
+                std::perror("autosend nanosleep");
+                shutdown(sock_fd, SHUT_RDWR);
+                return nullptr;
+            }
+        }
+
+        ts.tv_sec = 0;
+        ts.tv_nsec = INTERVAL;
+    }
+}
+
+void str_cli(std::FILE* fp, int sock_fd, bool auto_mode)
 {
     pthread_t tid;
 
-    CopyToArgs* args = new CopyToArgs{fp, sock_fd};
+    SenderArgs* args = new SenderArgs{fp, sock_fd, auto_mode};
+    void* (*sender_fn)(void*) = auto_mode ? autosend : copyto;
 
-    int rc = pthread_create(&tid, nullptr, copyto, args);
+    int rc = pthread_create(&tid, nullptr, sender_fn, args);
     if (rc != 0) {
         delete args;
         errno = rc;
@@ -65,6 +140,7 @@ void str_cli(std::FILE* fp, int sock_fd)
     }
 
     char recv_buf[MAXLINE];
+    bool at_line_start = true;
 
     while (true) {
         ssize_t n = read(sock_fd, recv_buf, sizeof(recv_buf));
@@ -88,8 +164,8 @@ void str_cli(std::FILE* fp, int sock_fd)
             return;
         }
 
-        if (std::fwrite(recv_buf, 1, static_cast<std::size_t>(n), stdout) !=
-            static_cast<std::size_t>(n)) {
+        if (!write_server_prefixed(recv_buf, static_cast<std::size_t>(n),
+                                   at_line_start)) {
             std::perror("str_cli stdout fwrite");
             shutdown(sock_fd, SHUT_RDWR);
             pthread_cancel(tid);
@@ -134,7 +210,7 @@ int main(int argc, char** argv)
         return 3;
     }
 
-    str_cli(stdin, sock_fd);
+    str_cli(stdin, sock_fd, opts.auto_mode);
 
     close(sock_fd);
     return 0;
