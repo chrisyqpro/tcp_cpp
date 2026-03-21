@@ -28,8 +28,13 @@ void* copyto(void* arg)
 
     while (std::fgets(send_buf, MAXLINE, fp) != nullptr) {
         std::size_t len = std::strlen(send_buf);
-        if (write_n(sock_fd, send_buf, len) != static_cast<ssize_t>(len)) {
-            std::perror("copyto write_n");
+        if (send_n(sock_fd, send_buf, len) != static_cast<ssize_t>(len)) {
+            if (errno == EPIPE || errno == ECONNRESET) {
+                std::fputs("server connection lost\n", stderr);
+            } else {
+                std::perror("copyto send_n");
+            }
+            shutdown(sock_fd, SHUT_RDWR);
             return nullptr;
         }
     }
@@ -60,13 +65,6 @@ void str_cli(std::FILE* fp, int sock_fd)
         return;
     }
 
-    rc = pthread_detach(tid);
-    if (rc != 0) {
-        errno = rc;
-        std::perror("pthread_detach");
-        return;
-    }
-
     char recv_buf[MAXLINE];
 
     while (true) {
@@ -77,18 +75,29 @@ void str_cli(std::FILE* fp, int sock_fd)
                 continue;
             }
             std::perror("str_cli read");
+            shutdown(sock_fd, SHUT_RDWR);
+            pthread_cancel(tid);
+            pthread_join(tid, nullptr);
             return;
         }
 
         if (n == 0) {
+            std::fputs("server closed connection\n", stderr);
+            shutdown(sock_fd, SHUT_RDWR);
+            pthread_cancel(tid);
+            pthread_join(tid, nullptr);
             return;
         }
 
-        if (write_n(STDOUT_FILENO, recv_buf, static_cast<std::size_t>(n)) !=
-            n) {
-            std::perror("str_cli stdout write_n");
+        if (std::fwrite(recv_buf, 1, static_cast<std::size_t>(n), stdout) !=
+            static_cast<std::size_t>(n)) {
+            std::perror("str_cli stdout fwrite");
+            shutdown(sock_fd, SHUT_RDWR);
+            pthread_cancel(tid);
+            pthread_join(tid, nullptr);
             return;
         }
+        std::fflush(stdout);
     }
 }
 

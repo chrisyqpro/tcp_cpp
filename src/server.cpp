@@ -27,8 +27,8 @@ void str_echo(int conn_fd)
             std::perror("str_echo read");
             return;
         }
-        if (write_n(conn_fd, buf, static_cast<std::size_t>(n)) != n) {
-            std::perror("str_echo write_n");
+        if (send_n(conn_fd, buf, static_cast<std::size_t>(n)) != n) {
+            std::perror("str_echo send_n");
             return;
         }
     }

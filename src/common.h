@@ -6,7 +6,6 @@
 
 constexpr std::size_t MAXLINE = 4096;
 
-ssize_t write_n(int fd, const char* vptr, std::size_t n);
-ssize_t read_line(int fd, char* buf, std::size_t n);
+ssize_t send_n(int fd, const char* buf, std::size_t n);
 
 #endif
